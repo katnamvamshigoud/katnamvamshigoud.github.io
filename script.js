@@ -1,163 +1,235 @@
 "use strict";
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-document.getElementById("year").textContent = new Date().getFullYear();
+const $ = (s, c) => (c || document).querySelector(s);
+const $$ = (s, c) => [...(c || document).querySelectorAll(s)];
+$("#year").textContent = new Date().getFullYear();
 
-/* Mobile menu */
-const menuBtn = document.getElementById("menuBtn");
-const navLinks = document.getElementById("navLinks");
+/* ---------- mobile menu ---------- */
+const menuBtn = $("#menuBtn"), navLinks = $("#navLinks");
 menuBtn.addEventListener("click", () => {
   const open = navLinks.classList.toggle("open");
   menuBtn.setAttribute("aria-expanded", String(open));
 });
-navLinks.addEventListener("click", (e) => {
-  if (e.target.closest("a")) { navLinks.classList.remove("open"); menuBtn.setAttribute("aria-expanded", "false"); }
-});
+$$("a", navLinks).forEach(a => a.addEventListener("click", () => {
+  navLinks.classList.remove("open"); menuBtn.setAttribute("aria-expanded", "false");
+}));
 
-/* Scroll progress + parallax orbs */
-const bar = document.getElementById("progressBar");
-const orbs = document.querySelectorAll(".orb");
+/* ---------- scroll progress, parallax orbs, back-to-top ---------- */
+const bar = $("#progressBar"), toTop = $("#toTop"), orbs = $$(".orb");
 let ticking = false;
 function onScroll() {
-  const h = document.documentElement;
-  const max = h.scrollHeight - h.clientHeight;
-  bar.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
-  if (!reduced) orbs.forEach((o, i) => { o.style.transform = `translateY(${h.scrollTop * (i ? -0.05 : 0.07)}px)`; });
+  const max = document.documentElement.scrollHeight - innerHeight;
+  bar.style.width = (max > 0 ? (scrollY / max) * 100 : 0) + "%";
+  toTop.classList.toggle("show", scrollY > 700);
+  if (!reduced) orbs.forEach((o, i) => { o.style.transform = `translateY(${scrollY * (0.04 + i * 0.03)}px)`; });
   ticking = false;
 }
-window.addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
 onScroll();
+toTop.addEventListener("click", () => scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }));
 
-/* Reveal on scroll */
-const revealIO = new IntersectionObserver((entries) => {
-  entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("visible"); revealIO.unobserve(en.target); } });
-}, { threshold: 0.12 });
-document.querySelectorAll(".reveal").forEach((el) => reduced ? el.classList.add("visible") : revealIO.observe(el));
-
-/* Animated counters */
-function animateCount(el) {
-  const target = Number(el.dataset.count);
-  if (reduced) { el.textContent = target; return; }
-  const start = performance.now(), dur = 1300;
-  (function step(now) {
-    const p = Math.min((now - start) / dur, 1);
-    el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
-    if (p < 1) requestAnimationFrame(step);
-  })(start);
-}
-const countIO = new IntersectionObserver((entries) => {
-  entries.forEach((en) => { if (en.isIntersecting) { animateCount(en.target); countIO.unobserve(en.target); } });
-}, { threshold: 0.6 });
-document.querySelectorAll("[data-count]").forEach((el) => countIO.observe(el));
-
-/* Card tilt (pointer devices only) */
-if (!reduced && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-  document.querySelectorAll(".tilt").forEach((card) => {
-    card.addEventListener("pointermove", (e) => {
-      const r = card.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
-      card.style.transform = `perspective(800px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg) translateY(-3px)`;
-    });
-    card.addEventListener("pointerleave", () => { card.style.transform = ""; });
+/* ---------- reveal with stagger ---------- */
+const revealIO = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    const sibs = $$(".reveal", e.target.parentElement).filter(el => !el.classList.contains("in"));
+    e.target.style.transitionDelay = Math.min(sibs.indexOf(e.target) * 70, 350) + "ms";
+    e.target.classList.add("in");
+    revealIO.unobserve(e.target);
   });
+}, { threshold: 0.08, rootMargin: "0px 0px -30px 0px" });
+$$(".reveal").forEach(el => revealIO.observe(el));
+
+/* ---------- active nav link ---------- */
+const navMap = new Map($$("#navLinks a[href^='#']").map(a => [a.getAttribute("href").slice(1), a]));
+const secIO = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (!e.isIntersecting || !navMap.has(e.target.id)) return;
+    navMap.forEach(a => a.classList.remove("active"));
+    navMap.get(e.target.id).classList.add("active");
+  });
+}, { rootMargin: "-35% 0px -55% 0px" });
+navMap.forEach((_, id) => { const s = document.getElementById(id); if (s) secIO.observe(s); });
+
+/* ---------- animated counters ---------- */
+const countIO = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    const el = e.target, target = +el.dataset.count;
+    countIO.unobserve(el);
+    if (reduced) { el.textContent = target; return; }
+    const t0 = performance.now(), dur = 1300;
+    (function step(t) {
+      const p = Math.min((t - t0) / dur, 1);
+      el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(step);
+    })(t0);
+  });
+}, { threshold: 0.5 });
+$$("[data-count]").forEach(el => countIO.observe(el));
+
+/* ---------- card tilt / glow pointer ---------- */
+if (!reduced && matchMedia("(hover:hover)").matches) {
+  document.addEventListener("pointermove", e => {
+    const card = e.target.closest(".tilt");
+    $$(".tilt").forEach(c => { if (c !== card) c.style.transform = ""; });
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+    card.style.transform = `perspective(800px) rotateX(${(-y * 5).toFixed(2)}deg) rotateY(${(x * 5).toFixed(2)}deg) translateY(-3px)`;
+  }, { passive: true });
 }
 
-/* Case studies — anonymised, illustrative */
-const CASES = [
-  { tag: "Affordability & Vulnerability", title: "When deposits stop matching the customer's profile",
-    scenario: "A customer's deposit pattern rises sharply over a short period, with late-night sessions and repeated failed deposit attempts.",
-    indicators: "Escalating amounts, chasing behaviour after losses, failed payments, and activity inconsistent with the known customer profile.",
-    assessment: "Customer protection comes first: this may signal affordability stress or vulnerability, not simply higher engagement.",
-    approach: "Review account history and interaction notes, check existing limits and previous safer-gambling contacts, and assess whether the pattern is new or long-standing.",
-    decision: "Weigh proportionate options — a safer-gambling interaction, deposit-limit discussion, temporary restriction, or escalation — based on evidence, not assumption.",
-    escalation: "Escalate to the safer-gambling / risk team with a clear narrative where indicators persist or the customer discloses harm.",
-    learning: "Affordability is a pattern judgement: context and change over time matter more than any single transaction." },
-  { tag: "Source of Funds", title: "Asking “where did this money come from?” — well",
-    scenario: "Deposit levels reach a threshold where the source of funds needs to be understood before the account continues as normal.",
-    indicators: "High cumulative deposits, funding methods that do not match the profile, or documents that do not explain the activity.",
-    assessment: "The question is evidence quality: does the documentation actually explain the money being used?",
-    approach: "Request proportionate evidence, compare it against deposit history and profile, and record what was seen, what it proved and what remained unclear.",
-    decision: "Accept, request more, restrict pending evidence, or escalate — with the rationale documented so another analyst can follow it.",
-    escalation: "Escalate where evidence is inconsistent, evasive or suggests third-party funding.",
-    learning: "Source of funds is about this money, source of wealth about the bigger picture — confusing the two weakens the review." },
-  { tag: "Unusual Deposit Behaviour", title: "Small, frequent, structured-looking deposits",
-    scenario: "Multiple deposits just below a round threshold arrive in quick succession from changing payment methods.",
-    indicators: "Structuring-like amounts, velocity changes, multiple instruments, and behaviour that avoids obvious review points.",
-    assessment: "Consider innocent explanations first — budgeting, bank limits — before treating the pattern as deliberate.",
-    approach: "Map timing, amounts and instruments against account history; check whether total exposure, not single deposits, changes the risk picture.",
-    decision: "Monitor with a documented rationale, request information, or escalate for AML review depending on pattern strength.",
-    escalation: "Escalate through internal AML channels where the pattern remains unexplained after review.",
-    learning: "One transaction may look normal; the pattern tells the story — and context tells you how to read it." },
-  { tag: "Self-Exclusion & Responsible Gambling", title: "A self-excluded customer tries to return early",
-    scenario: "A customer who self-excluded contacts support asking to reopen the account before the exclusion period ends.",
-    indicators: "Self-exclusion in force, possible attempts to circumvent controls, and signs of continued gambling harm.",
-    assessment: "Self-exclusion is a protection the customer chose; it is not negotiable under pressure or persuasion.",
-    approach: "Verify exclusion status and dates, respond empathetically, explain the position clearly, and signpost support organisations.",
-    decision: "Keep the exclusion in place, document the interaction, and check for linked-account or circumvention risk.",
-    escalation: "Escalate any circumvention attempt or vulnerability disclosure to the safer-gambling team immediately.",
-    learning: "Firm process and human empathy belong together — the kindest answer can still be no." },
-  { tag: "KYC Document Discrepancy", title: "The document does not quite match the account",
-    scenario: "Identity documents submitted for verification show details that differ from the registered account information.",
-    indicators: "Name or date-of-birth mismatch, expired or altered-looking documents, address evidence that does not align.",
-    assessment: "Distinguish genuine life changes and clerical errors from identity risk before deciding.",
-    approach: "Compare document, account and any prior verification records; request corrected or additional evidence where the gap is explainable.",
-    decision: "Verify, request further evidence, restrict until resolved, or escalate where documents appear fraudulent.",
-    escalation: "Escalate suspected document fraud to the risk/compliance team with copies and a clear discrepancy summary.",
-    learning: "KYC is more than ID verification — it is whether the whole identity story holds together." },
-  { tag: "Payment Risk & Escalation", title: "Third-party payments and a story that keeps changing",
-    scenario: "Deposits arrive from a payment method in another person's name, and explanations shift between contacts.",
-    indicators: "Third-party funding, inconsistent explanations, urgency to withdraw to a different method, reluctance to provide evidence.",
-    assessment: "Third-party funding raises both fraud and money-laundering concerns and usually breaches account terms.",
-    approach: "Pause and review the full payment trail, verify instrument ownership, and record each explanation given.",
-    decision: "Restrict payment methods, return funds to source where required, or escalate — never let urgency override evidence.",
-    escalation: "Escalate to payments risk / AML teams with the trail, timeline and inconsistencies documented.",
-    learning: "Write the narrative as you go: a strong case record is what makes an escalation decision defensible." }
+/* ---------- skills marquee ---------- */
+const MARQUEE = ["KYC Verification","CDD / EDD","AML Monitoring","PEP Screening","Sanctions Screening",
+  "Source of Funds","Payments Operations","Fraud & Risk","Safer Gambling","Case Narratives",
+  "Zendesk","Jira","PAM / PTC","Microsoft Excel","Copilot & GenAI","90-Day Learning Journey"];
+const track = $("#marqueeTrack");
+const half = MARQUEE.map(s => `<span>${s}</span><b>◆</b>`).join("");
+track.innerHTML = half + half;
+
+/* ---------- core expertise ---------- */
+const ICONS = {
+  id: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 9.5h4M14 13h4"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M8 10.5h5M10.5 8v5"/>',
+  shield: '<path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  alert: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.4v.1"/>',
+  heart: '<path d="M12 20s-7.5-4.6-9.3-9C1.4 7.6 3.4 4.5 6.7 4.5c2 0 3.9 1.1 5.3 3 1.4-1.9 3.3-3 5.3-3 3.3 0 5.3 3.1 4 6.5C19.5 15.4 12 20 12 20z"/>',
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  scale: '<path d="M12 4v16M6 20h12M12 6H5m7 0h7M5 6l-2.5 6a3.6 3.6 0 0 0 5 0zM19 6l-2.5 6a3.6 3.6 0 0 0 5 0z"/>'
+};
+const EXPERTISE = [
+  ["KYC & Customer Due Diligence","id","#38d6e8",["Identity & document verification","Customer profiling & risk rating","Onboarding and periodic review"]],
+  ["Enhanced Due Diligence","search","#a78bfa",["Deeper review where risk is higher","Source of funds & affordability signals","Evidence that stands up to scrutiny"]],
+  ["AML Monitoring & Screening","shield","#2fe0b8",["AML monitoring & alert review","PEP and sanctions screening","Escalation through internal channels"]],
+  ["Payments Operations","card","#e8c476",["Deposit & withdrawal concerns","Payment investigations end to end","Clear customer payment resolution"]],
+  ["Fraud & Risk Identification","alert","#fb8fb5",["Unusual behaviour indicators","Suspicious activity recognition","Findings documented for risk teams"]],
+  ["Safer Gambling","heart","#2fe0b8",["Self-exclusion & deposit limits","Affordability reviews","Vulnerability-aware protection"]],
+  ["Case Management & Documentation","doc","#38d6e8",["35–50 cases a day, SLA discipline","Clear narratives & accurate records","Audit-ready decision trails"]],
+  ["Regulatory Compliance Mindset","scale","#e8c476",["Licensed iGaming obligations","Quality-first case handling","Protecting customers & the business"]]
 ];
-const caseList = document.getElementById("caseList");
-CASES.forEach((c) => {
-  const d = document.createElement("details"); d.className = "case";
-  const rows = [["Business scenario", c.scenario], ["Risk indicators", c.indicators], ["Initial assessment", c.assessment],
-    ["Review & investigation approach", c.approach], ["Decision-making considerations", c.decision],
-    ["Escalation / resolution", c.escalation], ["Key professional learning", c.learning]]
-    .map(([h, p]) => `<div><h4>${h}</h4><p>${p}</p></div>`).join("");
-  d.innerHTML = `<summary><span><span class="case-tag">${c.tag} · Illustrative</span>${c.title}</span></summary><div class="case-body">${rows}</div>`;
-  caseList.appendChild(d);
-});
+$("#expertiseGrid").innerHTML = EXPERTISE.map(([t, ic, c, pts]) => `
+  <article class="exp-card tilt reveal" style="--glow:${c}55;--icon:${c}">
+    <div class="exp-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[ic]}</svg></div>
+    <h3>${t}</h3><ul>${pts.map(p => `<li>${p}</li>`).join("")}</ul>
+  </article>`).join("");
+$$("#expertiseGrid .reveal").forEach(el => revealIO.observe(el));
 
-/* 90-Day library */
-const grid = document.getElementById("journeyGrid");
-const count = document.getElementById("journeyCount");
-const empty = document.getElementById("journeyEmpty");
-const search = document.getElementById("journeySearch");
-const chipsWrap = document.getElementById("journeyChips");
-const categories = ["All", ...new Set(JOURNEY_DAYS.map((d) => d.category))];
+/* ---------- case studies (anonymised, illustrative) ---------- */
+const CASES = [
+  {theme:"KYC / EDD", risk:"High", cls:"risk-high", title:"Source of funds that didn't match the profile",
+   summary:"A customer's deposit pattern grows well beyond what their stated occupation and income would suggest.",
+   rows:[["Scenario","Deposits rise sharply over a short period, inconsistent with the customer profile on file."],
+   ["Risk indicators","Volume vs. declared income mismatch; vague explanations; reluctance to provide documents."],
+   ["Initial assessment","Treat as a source-of-funds question first, not an accusation — the gap may have a legitimate explanation."],
+   ["Review approach","Compare activity against profile history, request proportionate evidence, and check screening results before deciding."],
+   ["Decision considerations","Is the evidence credible, current and consistent? Does the remaining risk fit appetite?"],
+   ["Escalation / resolution","Escalate with a clear narrative if evidence is missing or contradictory; document either way."],
+   ["Key learning","Ask better questions early — most friction comes from unclear requests, not unwilling customers."]]},
+  {theme:"Screening", risk:"Medium", cls:"risk-med", title:"PEP screening match: false positive or true match?",
+   summary:"A name match against a politically exposed person list needs careful disambiguation before any action.",
+   rows:[["Scenario","Screening returns a potential PEP match with partial identifiers."],
+   ["Risk indicators","Name similarity; incomplete date-of-birth match; different geography."],
+   ["Initial assessment","A match is a question, not a conclusion — most matches are false positives."],
+   ["Review approach","Compare every available identifier methodically and record why each does or doesn't align."],
+   ["Decision considerations","Can the match be discounted on evidence, or does uncertainty remain?"],
+   ["Escalation / resolution","Discount with documented rationale, or escalate as a true/uncertain match for enhanced review."],
+   ["Key learning","The decision that matters is the documented reasoning, not just the outcome."]]},
+  {theme:"Payments", risk:"Medium", cls:"risk-med", title:"Withdrawal delayed by a payment-name mismatch",
+   summary:"A withdrawal can't be released because the payment method name doesn't match the account holder.",
+   rows:[["Scenario","Customer requests a withdrawal to a method in a different name and is frustrated by the delay."],
+   ["Risk indicators","Third-party payment method; possible account misuse or money-mule pattern."],
+   ["Initial assessment","Balance customer experience against a core control: funds should return to the verified owner."],
+   ["Review approach","Verify ownership evidence, check account history for related patterns, explain the requirement plainly."],
+   ["Decision considerations","Is there a legitimate explanation with evidence, or an unresolved third-party risk?"],
+   ["Escalation / resolution","Release only to a verified method in the customer's name; escalate if misuse is suspected."],
+   ["Key learning","Clear, empathetic explanation of 'why' prevents most payment disputes from escalating."]]},
+  {theme:"Safer Gambling", risk:"High", cls:"risk-high", title:"Escalating deposits and signs of vulnerability",
+   summary:"Deposit frequency and amounts climb after losses, with late-night sessions and limit-increase requests.",
+   rows:[["Scenario","Behavioural markers suggest gambling may no longer be affordable or controlled."],
+   ["Risk indicators","Chasing losses; rapid deposit escalation; requests to raise limits; distressed contacts."],
+   ["Initial assessment","This is a customer-protection case first — affordability and wellbeing ahead of revenue."],
+   ["Review approach","Review activity and interactions together, apply safer-gambling tools, and signpost support."],
+   ["Decision considerations","Which intervention is proportionate: limits, cooling-off, affordability review, self-exclusion?"],
+   ["Escalation / resolution","Apply protective measures and escalate to safer-gambling specialists where markers are strong."],
+   ["Key learning","Early, respectful intervention protects the customer — and is simply the right thing to do."]]},
+  {theme:"Fraud & Risk", risk:"High", cls:"risk-high", title:"Unusual account behaviour after a quiet period",
+   summary:"A dormant account suddenly shows high-velocity activity inconsistent with its history.",
+   rows:[["Scenario","Long-inactive account reactivates with rapid deposits and immediate withdrawal attempts."],
+   ["Risk indicators","Velocity change; behaviour inconsistent with profile; possible account takeover or mule use."],
+   ["Initial assessment","Signals need connecting into a story before concluding fraud, takeover or legitimate return."],
+   ["Review approach","Reconstruct the timeline, verify identity through step-up checks, review payment instruments."],
+   ["Decision considerations","Does the evidence support the customer's explanation, and is the account secure?"],
+   ["Escalation / resolution","Restrict pending verification where risk is unresolved; escalate suspected fraud internally."],
+   ["Key learning","Think beyond the alert — context turns isolated signals into a defensible assessment."]]},
+  {theme:"Analyst Craft", risk:"Low", cls:"risk-low", title:"Writing a narrative another analyst can defend",
+   summary:"A complex case must be documented so any reviewer can follow the decision without the original analyst.",
+   rows:[["Scenario","Multiple alerts, documents and customer contacts need one coherent case record."],
+   ["Risk indicators","Scattered evidence; unclear rationale; decisions recorded without the 'why'."],
+   ["Initial assessment","If the narrative can't be defended, the decision effectively wasn't made."],
+   ["Review approach","Structure: what happened, what it means, what was decided, and the evidence for each step."],
+   ["Decision considerations","Would an independent reviewer reach the same conclusion from this record alone?"],
+   ["Escalation / resolution","Record escalation rationale and outcome so the audit trail is complete end to end."],
+   ["Key learning","Evidence doesn't make the decision — the analysis does. Write the analysis down."]]}
+];
+$("#caseGrid").innerHTML = CASES.map((c, i) => `
+  <article class="case-card tilt reveal">
+    <div class="case-top"><span class="risk-tag ${c.cls}">${c.risk} risk</span><span class="case-theme">${c.theme} · Illustrative</span></div>
+    <h3>${c.title}</h3><p>${c.summary}</p>
+    <button class="case-toggle" aria-expanded="false" aria-controls="case-${i}">Read the full thinking ↓</button>
+    <div class="case-detail" id="case-${i}">
+      ${c.rows.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join("")}
+    </div>
+  </article>`).join("");
+$$("#caseGrid .reveal").forEach(el => revealIO.observe(el));
+$$(".case-toggle").forEach(btn => btn.addEventListener("click", () => {
+  const card = btn.closest(".case-card"), open = card.classList.toggle("open");
+  btn.setAttribute("aria-expanded", String(open));
+  btn.textContent = open ? "Hide the full thinking ↑" : "Read the full thinking ↓";
+}));
+
+/* ---------- 90-day library ---------- */
+const CAT_COLORS = {
+  "Foundations & Risk": "#38d6e8",
+  "KYC/CDD/EDD & Customer Risk": "#e8c476",
+  "Screening, PEPs & Sanctions": "#fb8fb5",
+  "Money Laundering Typologies": "#a78bfa",
+  "Fraud & Payments": "#f4a259",
+  "Monitoring, Escalation & Analyst Craft": "#2fe0b8",
+  "AI & Future": "#7dd3fc"
+};
+const LINKEDIN = "https://www.linkedin.com/in/katnam-vamshi-goud-394191314";
+const DAY_LINKS = {
+  90: "https://www.linkedin.com/feed/update/urn:li:activity:7517025916577959936/"
+};
+const grid = $("#journeyGrid"), chipsEl = $("#journeyChips"),
+      searchEl = $("#journeySearch"), countEl = $("#journeyCount"), emptyEl = $("#journeyEmpty");
+const categories = ["All", ...new Set(JOURNEY_DAYS.map(d => d.category))];
 let activeCat = "All";
-categories.forEach((cat) => {
-  const b = document.createElement("button");
-  b.className = "chip"; b.type = "button"; b.textContent = cat;
-  b.setAttribute("aria-pressed", String(cat === "All"));
-  b.addEventListener("click", () => {
-    activeCat = cat;
-    chipsWrap.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.textContent === cat)));
-    renderJourney();
-  });
-  chipsWrap.appendChild(b);
-});
-function renderJourney() {
-  const q = search.value.trim().toLowerCase();
-  const rows = JOURNEY_DAYS.filter((d) =>
+chipsEl.innerHTML = categories.map(c =>
+  `<button class="chip${c === "All" ? " on" : ""}" data-cat="${c}">${c === "All" ? "All 90 days" : c}</button>`).join("");
+const esc = s => s.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+function renderLibrary() {
+  const q = searchEl.value.trim().toLowerCase();
+  const days = JOURNEY_DAYS.filter(d =>
     (activeCat === "All" || d.category === activeCat) &&
     (!q || `day ${d.day} ${d.title} ${d.category}`.toLowerCase().includes(q)));
-  grid.innerHTML = rows.map((d) => `
-    <article class="day">
-      <span class="day-num">Day ${d.day} of 90</span>
-      <h3>${d.title}</h3>
-      <span class="day-cat">${d.category}</span>
-      ${d.day === 90
-        ? `<a href="https://www.linkedin.com/feed/update/urn:li:activity:7517025916577959936/" target="_blank" rel="noopener">View Day 90 on LinkedIn →</a>`
-        : `<a href="https://www.linkedin.com/in/katnam-vamshi-goud-394191314" target="_blank" rel="noopener">View series on LinkedIn →</a>`}
-    </article>`).join("");
-  count.textContent = `Showing ${rows.length} of 90 days · 90 titles verified`;
-  empty.hidden = rows.length > 0;
+  grid.innerHTML = days.map(d => `
+    <a class="day-card" style="--cat:${CAT_COLORS[d.category] || "#38d6e8"}"
+       href="${DAY_LINKS[d.day] || LINKEDIN}" target="_blank" rel="noopener"
+       aria-label="Day ${d.day}: ${esc(d.title)} — view on LinkedIn">
+      <div class="day-top"><span class="day-badge">DAY ${d.day}</span><span class="day-cat">${esc(d.category)}</span></div>
+      <h3>${esc(d.title)}</h3>
+    </a>`).join("");
+  countEl.textContent = `${days.length} of 90 days`;
+  emptyEl.hidden = days.length > 0;
 }
-search.addEventListener("input", renderJourney);
-renderJourney();
+chipsEl.addEventListener("click", e => {
+  const btn = e.target.closest(".chip"); if (!btn) return;
+  activeCat = btn.dataset.cat;
+  $$(".chip", chipsEl).forEach(c => c.classList.toggle("on", c === btn));
+  renderLibrary();
+});
+searchEl.addEventListener("input", renderLibrary);
+renderLibrary();
