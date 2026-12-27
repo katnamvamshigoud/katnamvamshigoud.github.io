@@ -1,6 +1,6 @@
 # Katnam Vamshi Goud — Financial Crime Operations Portfolio
 
-Static GitHub Pages portfolio for **Katnam Vamshi Goud**, CS Specialist in iGaming
+Static GitHub Pages portfolio for **Katnam Vamshi Goud**, Specialist in iGaming
 operations (payments, KYC & AML, risk, safer gambling and financial crime
 compliance) at DAZN Bet, Hyderabad, India.
 
